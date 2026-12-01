@@ -37,13 +37,13 @@ export const useSeoSettings = () => {
   return useQuery({
     queryKey: ["seo-settings"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("global_seo_settings")
-        .select("*")
-        .single();
+      const { data, error } = await supabase.rpc("get_public_seo_settings");
 
       if (error) throw error;
-      return data as SeoSettings;
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        throw new Error("SEO settings are unavailable.");
+      }
+      return data as unknown as SeoSettings;
     },
   });
 };

@@ -1000,6 +1000,7 @@ export type Database = {
         }[]
       }
       get_public_cv: { Args: { _slug: string }; Returns: Json }
+      get_public_seo_settings: { Args: never; Returns: Json }
       get_push_web_config: {
         Args: never
         Returns: {

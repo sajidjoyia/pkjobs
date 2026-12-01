@@ -4,3 +4,8 @@
 - [x] Implement chosen homepage with truthful features and complete user guide.
 - [x] Improve homepage SEO and AI crawler discoverability without ranking guarantees.
 - [x] Verify homepage links, layout, metadata, and current build status.
+
+# Selected security findings
+
+- [x] Restrict direct public reads of SEO settings while preserving public page settings.
+- [ ] Bind team CV uploads to individual owners; waiting for confirmation on requiring sign-in for CV attachments.
