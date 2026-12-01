@@ -10,6 +10,6 @@ export function cn(...inputs: ClassValue[]) {
  * state a number of vacancies.
  */
 export function formatSeats(seats: number | null | undefined): string {
-  if (!seats || seats <= 0) return "Seats not specified";
+  if (!seats || seats <= 0) return "Vacancies not mentioned";
   return `${seats} seat${seats > 1 ? "s" : ""}`;
 }

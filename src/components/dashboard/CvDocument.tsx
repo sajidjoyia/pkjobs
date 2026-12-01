@@ -8,7 +8,7 @@ export type CvData = {
   education: EduRow[]; experience: ExpRow[];
   skills: string; languages: string; references: string;
 };
-export type Template = "classic" | "modern" | "minimal" | "executive" | "compact" | "twocolumn";
+export type Template = "classic" | "modern" | "minimal" | "executive" | "compact" | "twocolumn" | "government" | "corporate" | "elegant";
 
 export type CvProfile = {
   full_name?: string | null;
@@ -40,9 +40,12 @@ const CvDocument = ({ template, data, profile }: { template: Template; data: CvD
 
   const name = profile?.full_name || "Your Name";
   const dense = template === "compact";
-  const serif = template === "minimal" || template === "executive" || template === "twocolumn";
+  const serif = template === "minimal" || template === "executive" || template === "twocolumn" || template === "elegant";
   const accent =
     template === "executive" ? "#123B2D" :
+    template === "government" ? "#14532D" :
+    template === "corporate" ? "#234E70" :
+    template === "elegant" ? "#7A284E" :
     template === "minimal" || template === "compact" ? "#202923" : "#16734F";
   const page: React.CSSProperties = {
     width: 794,
@@ -92,17 +95,19 @@ const CvDocument = ({ template, data, profile }: { template: Template; data: CvD
     <div key={label} style={{ marginBottom: 6, fontSize: 12 }}><div style={{ opacity: dark ? 0.75 : 0.6, fontSize: 10, textTransform: "uppercase" }}>{label}</div><div style={{ wordBreak: "break-word" }}>{value}</div></div>
   ) : null;
 
-  if (template === "modern") {
+  if (template === "modern" || template === "corporate") {
+    const sidebarColor = template === "corporate" ? "#18314F" : "#16734F";
+    const headingColor = template === "corporate" ? "#234E70" : "#16734F";
     return (
       <div style={{ ...page, display: "flex" }}>
-        <aside style={{ width: 250, background: "#16734F", color: "#fff", padding: 24, boxSizing: "border-box" }}>
+        <aside style={{ width: 250, background: sidebarColor, color: "#fff", padding: 24, boxSizing: "border-box" }}>
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>{photoBox(true)}</div>
           <h3 style={{ fontSize: 13, letterSpacing: 1, textTransform: "uppercase", borderBottom: "2px solid #D5A62F", paddingBottom: 3 }}>Personal Info</h3>
           {personal.map(([k, v]) => asideInfo(k, v, true))}
           {list(data.languages).length > 0 && <><h3 style={{ fontSize: 13, letterSpacing: 1, textTransform: "uppercase", borderBottom: "2px solid #D5A62F", paddingBottom: 3, marginTop: 16 }}>Languages</h3>{list(data.languages).map((x) => <div key={x} style={{ fontSize: 12 }}>{x}</div>)}</>}
         </aside>
         <main style={{ flex: 1, padding: 32 }}>
-          <h1 style={{ fontSize: 30, margin: 0, color: "#16734F" }}>{name}</h1>
+          <h1 style={{ fontSize: 30, margin: 0, color: headingColor }}>{name}</h1>
           <div style={{ height: 4, width: 60, background: "#D5A62F", margin: "8px 0 4px" }} />
           {data.objective && <>{h("Objective")}<p style={{ margin: 0 }}>{data.objective}</p></>}
           {eduTable}{exp}{bullets("Skills", data.skills)}{tail}
@@ -128,6 +133,48 @@ const CvDocument = ({ template, data, profile }: { template: Template; data: CvD
           </tbody></table>
           {eduTable}{exp}{bullets("Skills", data.skills)}{bullets("Languages", data.languages)}{tail}
         </div>
+      </div>
+    );
+  }
+
+  if (template === "government") {
+    return (
+      <div style={{ ...page, padding: 38 }}>
+        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, background: "#14532D", color: "#fff", padding: "22px 26px", borderBottom: "5px solid #D5A62F" }}>
+          <div>
+            <p style={{ margin: 0, fontSize: 11, letterSpacing: 2, color: "#E6C86A", fontWeight: 700 }}>CURRICULUM VITAE</p>
+            <h1 style={{ margin: "6px 0", fontSize: 27, color: "#fff" }}>{name}</h1>
+            <p style={{ margin: 0, fontSize: 12 }}>{[profile?.phone, data.email].filter(Boolean).join("  •  ")}</p>
+          </div>
+          {photoBox(true)}
+        </header>
+        {data.objective && <>{h("Career Objective")}<p style={{ margin: 0 }}>{data.objective}</p></>}
+        {h("Personal Information")}
+        <table style={{ width: "100%", borderCollapse: "collapse" }}><tbody>
+          {personal.map(([k, v]) => <tr key={k}><td style={{ ...td, width: 170, fontWeight: 700, background: "#E8F3EE" }}>{k}</td><td style={td}>{v}</td></tr>)}
+        </tbody></table>
+        {eduTable}{exp}{bullets("Skills", data.skills)}{bullets("Languages", data.languages)}{tail}
+      </div>
+    );
+  }
+
+  if (template === "elegant") {
+    return (
+      <div style={{ ...page, padding: 42, fontFamily: "Georgia, 'Times New Roman', serif" }}>
+        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24, borderBottom: "1px solid #D8B7C2", paddingBottom: 16 }}>
+          <div>
+            <p style={{ margin: 0, fontSize: 11, letterSpacing: 2, color: "#7A284E", fontWeight: 700 }}>PROFESSIONAL BIO-DATA</p>
+            <h1 style={{ margin: "7px 0 4px", fontSize: 30, color: "#7A284E" }}>{name}</h1>
+            <p style={{ margin: 0, fontSize: 12, color: "#555" }}>{[profile?.phone, data.email, data.address].filter(Boolean).join("  •  ")}</p>
+          </div>
+          {photoBox()}
+        </header>
+        {data.objective && <>{h("Career Objective")}<p style={{ margin: 0 }}>{data.objective}</p></>}
+        {h("Personal Information")}
+        <table style={{ width: "100%", borderCollapse: "collapse" }}><tbody>
+          {personal.map(([k, v]) => <tr key={k}><td style={{ ...td, width: 170, fontWeight: 700, background: "#F8F1F4" }}>{k}</td><td style={td}>{v}</td></tr>)}
+        </tbody></table>
+        {eduTable}{exp}{bullets("Skills", data.skills)}{bullets("Languages", data.languages)}{tail}
       </div>
     );
   }

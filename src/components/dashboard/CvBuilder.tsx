@@ -19,6 +19,9 @@ const TEMPLATES: { id: Template; name: string; desc: string }[] = [
   { id: "executive", name: "Executive Header", desc: "Dark banner with your name on top — polished for officer posts" },
   { id: "twocolumn", name: "Two-Column Elegant", desc: "Main column plus a side panel with photo and personal details" },
   { id: "compact", name: "Compact One-Page", desc: "Space-saving layout — fits more on a single printed page" },
+  { id: "government", name: "Government Service", desc: "Formal green-and-gold layout for public-sector applications" },
+  { id: "corporate", name: "Corporate Slate", desc: "A structured sidebar design for professional roles" },
+  { id: "elegant", name: "Elegant Maroon", desc: "Refined serif styling with a warm maroon accent" },
 ];
 
 const LEVEL_LABEL: Record<string, string> = { matric: "Matric / SSC", intermediate: "Intermediate / HSSC", bachelor: "Bachelor", master: "Master", phd: "PhD" };

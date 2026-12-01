@@ -32,7 +32,7 @@ export function buildJobShareSummary(job: JobShareRecord): JobShareSummary {
   const seatsText =
     job.total_seats && job.total_seats > 0
       ? `${job.total_seats} seat${job.total_seats > 1 ? "s" : ""}`
-      : "Seats not specified";
+      : "Vacancies not mentioned";
   const lastDateText = new Date(job.last_date).toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",

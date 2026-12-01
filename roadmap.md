@@ -9,3 +9,8 @@
 
 - [x] Restrict direct public reads of SEO settings while preserving public page settings.
 - [ ] Bind team CV uploads to individual owners; waiting for confirmation on requiring sign-in for CV attachments.
+
+# CV templates and job seat labels
+
+- [ ] Add more CV template designs to the existing CV builder.
+- [ ] Clearly label job posts whose advertisements do not mention vacancy counts.
