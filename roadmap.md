@@ -12,5 +12,5 @@
 
 # CV templates and job seat labels
 
-- [ ] Add more CV template designs to the existing CV builder.
-- [ ] Clearly label job posts whose advertisements do not mention vacancy counts.
+- [x] Add more CV template designs to the existing CV builder.
+- [x] Clearly label job posts whose advertisements do not mention vacancy counts.
