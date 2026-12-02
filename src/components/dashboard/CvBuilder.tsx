@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Copy, Download, Eye, FileDown, FilePlus2, Globe, Link2, Loader2, MailOpen, MessageCircle, Plus, Save, Trash2 } from "lucide-react";
+import { BarChart3, Copy, Download, Eye, FileDown, FilePlus2, Globe, ImagePlus, Link2, Loader2, MailOpen, MessageCircle, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +29,7 @@ const LEVEL_LABEL: Record<string, string> = { matric: "Matric / SSC", intermedia
 const emptyData = (): CvData => ({
   father_name: "", cnic: "", religion: "Islam", marital_status: "", nationality: "Pakistani",
   address: "", email: "", objective: "To obtain a challenging position in a reputable organisation where I can use my skills and education for its growth and my own professional development.",
-  education: [], experience: [], skills: "", languages: "Urdu, English", references: "Will be furnished on demand.",
+  education: [], experience: [], skills: "", languages: "Urdu, English", references: "Will be furnished on demand.", photo_path: "",
 });
 
 type SavedCv = { id: string; name: string; template: string; data: unknown; updated_at: string; slug: string | null; is_public: boolean };
@@ -57,6 +57,27 @@ const CvBuilder = () => {
   const [exporting, setExporting] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
   const [sharing, setSharing] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const savedPhotoPathRef = useRef("");
+  const [cvPhotoUrl, setCvPhotoUrl] = useState<string | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const photoPath = data.photo_path || "";
+
+  useEffect(() => {
+    let active = true;
+    if (!photoPath) {
+      setCvPhotoUrl(null);
+      return () => { active = false; };
+    }
+    supabase.storage.from("user-documents").createSignedUrl(photoPath, 60 * 60)
+      .then(({ data: signed, error }) => {
+        if (active) setCvPhotoUrl(error ? null : signed?.signedUrl ?? null);
+      })
+      .catch(() => {
+        if (active) setCvPhotoUrl(null);
+      });
+    return () => { active = false; };
+  }, [photoPath]);
 
   const { data: cvs = [], isLoading } = useQuery({
     queryKey: ["my-cvs", user?.id],
@@ -80,6 +101,19 @@ const CvBuilder = () => {
   const currentStats = stats.find((s) => s.cv_id === currentId) ?? null;
   const unreadTotal = stats.reduce((n, s) => n + Number(s.unread_messages || 0), 0);
 
+  const removePhotoIfUnused = async (path: string) => {
+    if (!user || !path) return;
+    try {
+      const { data: references, error } = await supabase.from("user_cvs")
+        .select("id")
+        .eq("user_id", user.id)
+        .contains("data", { photo_path: path })
+        .limit(1);
+      if (error || references?.length) return;
+      await supabase.storage.from("user-documents").remove([path]);
+    } catch { /* a failed cleanup must not block saving the CV */ }
+  };
+
   const freshData = (): CvData => {
     const d = emptyData();
     d.email = (profile as any)?.gmail || user?.email || "";
@@ -94,10 +128,13 @@ const CvBuilder = () => {
     if (cv) {
       setCurrentId(cv.id); setCvName(cv.name);
       setTemplate((cv.template as Template) || "classic");
-      setData({ ...emptyData(), ...(cv.data as Partial<CvData>) });
+      const cvData = { ...emptyData(), ...(cv.data as Partial<CvData>) };
+      setData(cvData);
+      savedPhotoPathRef.current = cvData.photo_path || "";
     } else {
       setCurrentId(null); setCvName(cvs.length ? `CV ${cvs.length + 1}` : "My CV");
       setTemplate("classic"); setData(freshData());
+      savedPhotoPathRef.current = "";
     }
   };
 
@@ -124,6 +161,11 @@ const CvBuilder = () => {
         if (error) throw error;
         setCurrentId(ins.id);
       }
+      const nextPhotoPath = data.photo_path || "";
+      if (savedPhotoPathRef.current && savedPhotoPathRef.current !== nextPhotoPath) {
+        await removePhotoIfUnused(savedPhotoPathRef.current);
+      }
+      savedPhotoPathRef.current = nextPhotoPath;
       return opts;
     },
     onSuccess: (opts) => { qc.invalidateQueries({ queryKey: ["my-cvs"] }); if (!opts?.silent) toast.success("CV saved"); },
@@ -143,6 +185,7 @@ const CvBuilder = () => {
     if (!currentId || !confirm(`Delete "${cvName}"? This cannot be undone.`)) return;
     const { error } = await supabase.from("user_cvs").delete().eq("id", currentId);
     if (error) return toast.error(error.message);
+    if (data.photo_path) await removePhotoIfUnused(data.photo_path);
     const rest = cvs.filter((c) => c.id !== currentId);
     await qc.invalidateQueries({ queryKey: ["my-cvs"] });
     openCv(rest[0] ?? null);
@@ -172,6 +215,7 @@ const CvBuilder = () => {
     try {
       const row = { user_id: user.id, name: cvName.trim() || "Untitled CV", template, data: data as any };
       let slug: string | null = currentCv?.slug ?? null;
+      let shareCvId = currentId;
       if (currentId) {
         const { error } = await supabase.from("user_cvs").update(row).eq("id", currentId);
         if (error) throw error;
@@ -179,9 +223,16 @@ const CvBuilder = () => {
         const { data: ins, error } = await supabase.from("user_cvs").insert(row).select("id,slug").single();
         if (error) throw error;
         setCurrentId(ins.id);
+        shareCvId = ins.id;
         slug = (ins as { slug?: string | null }).slug ?? null;
       }
-      const { error: upErr } = await supabase.from("user_cvs").update({ is_public: true }).eq("id", currentId!);
+      const nextPhotoPath = data.photo_path || "";
+      if (savedPhotoPathRef.current && savedPhotoPathRef.current !== nextPhotoPath) {
+        await removePhotoIfUnused(savedPhotoPathRef.current);
+      }
+      savedPhotoPathRef.current = nextPhotoPath;
+      if (!shareCvId) throw new Error("Could not save this CV.");
+      const { error: upErr } = await supabase.from("user_cvs").update({ is_public: true }).eq("id", shareCvId);
       if (upErr) throw upErr;
       await qc.invalidateQueries({ queryKey: ["my-cvs"] });
       if (slug) {
@@ -237,6 +288,33 @@ const CvBuilder = () => {
     if (error) return toast.error(error.message);
     invalidateCvData();
     toast.success("Message deleted");
+  };
+
+  const uploadCvPhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file || !user) return;
+    const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+    const extension = extensions[file.type];
+    if (!extension) {
+      toast.error("Choose a JPG, PNG, or WebP photo.");
+      return;
+    }
+    setPhotoUploading(true);
+    try {
+      const path = `${user.id}/cv-photos/${crypto.randomUUID()}.${extension}`;
+      const { error } = await supabase.storage.from("user-documents").upload(path, file, {
+        contentType: file.type,
+        upsert: false,
+      });
+      if (error) throw error;
+      setData((current) => ({ ...current, photo_path: path }));
+      toast.success("Photo uploaded — save the CV to keep this change.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not upload the photo.");
+    } finally {
+      setPhotoUploading(false);
+    }
   };
 
   const set = <K extends keyof CvData>(k: K, v: CvData[K]) => setData((d) => ({ ...d, [k]: v }));
@@ -403,6 +481,25 @@ const CvBuilder = () => {
               <div key={k} className="space-y-1"><Label className="text-xs">{l}</Label><Input value={data[k]} onChange={(e) => set(k, e.target.value)} /></div>
             ))}
           </div>
+          <div className="space-y-2">
+            <Label className="text-xs">CV photo (optional)</Label>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex h-20 w-16 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+                {cvPhotoUrl || profile?.avatar_url ? (
+                  <img src={cvPhotoUrl || profile?.avatar_url || ""} alt="CV photo preview" className="h-full w-full object-cover" />
+                ) : <ImagePlus className="h-5 w-5 text-muted-foreground" />}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={uploadCvPhoto} />
+                <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => photoInputRef.current?.click()} disabled={photoUploading}>
+                  {photoUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+                  {photoUploading ? "Uploading…" : data.photo_path ? "Change photo" : "Upload photo"}
+                </Button>
+                {data.photo_path && <Button type="button" size="sm" variant="ghost" onClick={() => setData((current) => ({ ...current, photo_path: "" }))}>Remove</Button>}
+                <p className="text-xs text-muted-foreground">JPG, PNG, or WebP. Your photo appears on the CV when added.</p>
+              </div>
+            </div>
+          </div>
           <div className="space-y-1"><Label className="text-xs">Postal address</Label><Input value={data.address} onChange={(e) => set("address", e.target.value)} /></div>
           <div className="space-y-1"><Label className="text-xs">Career objective</Label><Textarea rows={3} value={data.objective} onChange={(e) => set("objective", e.target.value)} /></div>
         </section>
@@ -460,7 +557,7 @@ const CvBuilder = () => {
         <div className="overflow-auto rounded-lg border border-border bg-muted p-2 max-h-[80vh]">
           <div style={{ width: 794, transformOrigin: "top left" }} className="mx-auto">
             <div ref={previewRef}>
-              <CvDocument template={template} data={data} profile={profile} />
+              <CvDocument template={template} data={data} profile={{ ...profile, cv_photo_url: cvPhotoUrl }} />
             </div>
           </div>
         </div>

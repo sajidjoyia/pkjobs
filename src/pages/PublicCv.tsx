@@ -77,6 +77,21 @@ const PublicCv = () => {
   });
 
   const cvData: CvData = { ...defaultCvData(), ...(data?.data || {}) };
+  const cvPhotoPath = data?.data?.photo_path || "";
+  const { data: cvPhotoUrl } = useQuery({
+    queryKey: ["public-cv-photo", slug, cvPhotoPath],
+    enabled: Boolean(cvPhotoPath),
+    staleTime: 8 * 60 * 1000,
+    refetchInterval: 8 * 60 * 1000,
+    queryFn: async () => {
+      if (!cvPhotoPath) return null;
+      const { data: signed, error } = await supabase.storage
+        .from("user-documents")
+        .createSignedUrl(cvPhotoPath, 15 * 60);
+      if (error) throw error;
+      return signed.signedUrl;
+    },
+  });
   const profile = data
     ? {
         full_name: data.name,
@@ -86,6 +101,7 @@ const PublicCv = () => {
         province: data.province,
         domicile: data.domicile,
         avatar_url: data.avatar_url,
+        cv_photo_url: cvPhotoUrl || null,
       }
     : null;
   const template = (data?.template as Template) || "classic";

@@ -7,6 +7,7 @@ export type CvData = {
   address: string; email: string; objective: string;
   education: EduRow[]; experience: ExpRow[];
   skills: string; languages: string; references: string;
+  photo_path?: string;
 };
 export type Template = "classic" | "modern" | "minimal" | "executive" | "compact" | "twocolumn" | "government" | "corporate" | "elegant";
 
@@ -18,12 +19,13 @@ export type CvProfile = {
   domicile?: string | null;
   province?: string | null;
   avatar_url?: string | null;
+  cv_photo_url?: string | null;
 };
 
 export const defaultCvData = (): CvData => ({
   father_name: "", cnic: "", religion: "", marital_status: "", nationality: "Pakistani",
   address: "", email: "", objective: "",
-  education: [], experience: [], skills: "", languages: "", references: "",
+  education: [], experience: [], skills: "", languages: "", references: "", photo_path: "",
 });
 
 const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "");
@@ -69,8 +71,8 @@ const CvDocument = ({ template, data, profile }: { template: Template; data: CvD
       margin: dense ? "12px 0 5px" : "18px 0 8px",
     }}>{t}</h3>
   );
-  const photoBox = (dark?: boolean) => profile?.avatar_url ? (
-    <img src={profile.avatar_url} crossOrigin="anonymous" alt="" style={{ width: 110, height: 130, objectFit: "cover", border: dark ? "2px solid #D5A62F" : "1px solid #ccc" }} />
+  const photoBox = (dark?: boolean) => (profile?.cv_photo_url || profile?.avatar_url) ? (
+    <img src={profile.cv_photo_url || profile.avatar_url || ""} crossOrigin="anonymous" alt="" style={{ width: 110, height: 130, objectFit: "cover", border: dark ? "2px solid #D5A62F" : "1px solid #ccc" }} />
   ) : (
     <div style={{ width: 110, height: 130, border: `1px dashed ${dark ? "#7fa190" : "#999"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: dark ? "#CFE0D6" : "#777", textAlign: "center" }}>Paste<br />Photo</div>
   );

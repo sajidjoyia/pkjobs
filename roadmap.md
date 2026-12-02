@@ -14,3 +14,8 @@
 
 - [x] Add more CV template designs to the existing CV builder.
 - [x] Clearly label job posts whose advertisements do not mention vacancy counts.
+
+# CV photo upload
+
+- [ ] Add optional owner-only photo upload to saved CVs.
+- [ ] Show the uploaded photo in CV previews, PDFs, and shared CV pages while the CV is public.
