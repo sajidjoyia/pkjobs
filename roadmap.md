@@ -17,5 +17,5 @@
 
 # CV photo upload
 
-- [ ] Add optional owner-only photo upload to saved CVs.
-- [ ] Show the uploaded photo in CV previews, PDFs, and shared CV pages while the CV is public.
+- [x] Add optional owner-only photo upload to saved CVs.
+- [x] Show the uploaded photo in CV previews, PDFs, and shared CV pages while the CV is public.
