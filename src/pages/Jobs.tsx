@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,20 +18,20 @@ import {
   Calendar,
   Users,
   ArrowRight,
+  ArrowDownToLine,
   Filter,
-  Loader2,
   CheckCircle,
-  ChevronLeft,
-  ChevronRight,
   LogIn,
   AlertCircle,
 } from "lucide-react";
-import { useJobs, Job } from "@/hooks/useJobs";
+import { useJobs, Job, JobCard, JOBS_PAGE_SIZE } from "@/hooks/useJobs";
 import { useAuth } from "@/hooks/useAuth";
 import { isEligibleForJob, useUserEducations } from "@/hooks/useProfile";
 import { useEducationFields } from "@/hooks/useEducationFields";
 import RefreshButton from "@/components/RefreshButton";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { Skeleton } from "@/components/ui/skeleton";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import PullToRefreshIndicator from "@/components/PullToRefreshIndicator";
 import AdminAdSlot from "@/components/AdminAdSlot";
@@ -46,27 +46,129 @@ const educationLabels: Record<string, string> = {
   phd: "PhD / Doctorate",
 };
 
-const JOBS_PER_PAGE = 10;
+const JobCardSkeleton = () => (
+  <div className="card-elevated p-4 sm:p-6" aria-hidden="true">
+    <div className="flex flex-col gap-3 sm:gap-4">
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="flex-1 min-w-0 space-y-2">
+          <Skeleton className="h-5 w-3/5" />
+          <Skeleton className="h-4 w-2/5" />
+        </div>
+        <div className="flex gap-1.5">
+          <Skeleton className="h-6 w-28" />
+          <Skeleton className="h-6 w-20" />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        <Skeleton className="h-4 w-28" />
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-4 w-28" />
+      </div>
+      <div className="flex items-center justify-between pt-1 border-t border-border/50">
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="h-6 w-24" />
+        </div>
+        <Skeleton className="h-9 w-28" />
+      </div>
+    </div>
+  </div>
+);
 
 const Jobs = () => {
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedProvince, setSelectedProvince] = useState<string>("");
   const [selectedEducation, setSelectedEducation] = useState<string>("");
   const [showEligibleOnly, setShowEligibleOnly] = useState(false);
   const [dateFilter, setDateFilter] = useState<string>("active");
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageInput, setPageInput] = useState("1");
+  const [isJumping, setIsJumping] = useState(false);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const pageRefs = useRef(new Map<number, HTMLElement>());
 
-  const { data: jobs, isLoading, error } = useJobs({
-    search: searchQuery,
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const {
+    data: jobPageData,
+    isLoading,
+    error,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useJobs({
+    search: debouncedSearch,
     province: selectedProvince,
     education: selectedEducation,
+    status: dateFilter,
   });
+
+  const jobs = useMemo(() => jobPageData?.pages.flatMap((page) => page.jobs) ?? [], [jobPageData]);
+  const totalCount = jobPageData?.pages[0]?.totalCount ?? 0;
+  const loadedPageCount = jobPageData?.pages.length ?? 0;
 
   const { profile, user } = useAuth();
   const location = useLocation();
   const { data: userEducations } = useUserEducations(user?.id);
   const { data: allEducationFields } = useEducationFields();
   const qc = useQueryClient();
+  const eligibilityQueries = useQueries({
+    queries: (jobPageData?.pages ?? []).map((page) => {
+      const ids = page.jobs.map((job) => job.id);
+      return {
+        queryKey: ["jobs", "eligibility", ids],
+        queryFn: async () => {
+          if (ids.length === 0) return [];
+          const { data, error } = await supabase
+            .from("jobs")
+            .select("id, gender_requirement, required_education_fields, domicile")
+            .in("id", ids);
+          if (error) throw error;
+          return data || [];
+        },
+        enabled: !!user && !!profile && ids.length > 0,
+        staleTime: 60_000,
+      };
+    }),
+  });
+  const eligibilityById = useMemo(() => new Map(
+    eligibilityQueries.flatMap((query) => query.data ?? []).map((job) => [job.id, job])
+  ), [eligibilityQueries]);
+  const isEligibilityLoading = showEligibleOnly && eligibilityQueries.some((query) => query.isPending);
+  const eligibilityError = showEligibleOnly && eligibilityQueries.some((query) => query.isError);
+
+  useEffect(() => {
+    setPageInput(String(currentPage));
+  }, [currentPage]);
+
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasNextPage || isFetchingNextPage || isLoading || error) return;
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage();
+    }, { rootMargin: "700px 0px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, isLoading, error, fetchNextPage]);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      const page = Number(visible[0]?.target.getAttribute("data-page"));
+      if (page > 0) setCurrentPage(page);
+    }, { rootMargin: "-15% 0px -70% 0px", threshold: 0 });
+
+    pageRefs.current.forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [loadedPageCount, showEligibleOnly]);
   const ptr = usePullToRefresh({
     onRefresh: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
@@ -75,7 +177,22 @@ const Jobs = () => {
     return new Date(lastDate) < new Date(new Date().setHours(0, 0, 0, 0));
   };
 
-  const getEligibilityBadge = (job: Job) => {
+  const getJobEligibility = (job: JobCard) => {
+    if (!profile) return null;
+    const details = eligibilityById.get(job.id);
+    if (!details) return null;
+    return isEligibleForJob(profile, {
+      min_age: job.min_age,
+      max_age: job.max_age,
+      gender_requirement: details.gender_requirement,
+      required_education_levels: job.required_education_levels,
+      required_education_fields: details.required_education_fields,
+      provinces: job.provinces,
+      domicile: details.domicile,
+    }, userEducations, allEducationFields);
+  };
+
+  const getEligibilityBadge = (job: JobCard) => {
     if (isJobExpired(job.last_date)) {
       return (
         <Badge variant="outline" className="text-destructive border-destructive text-xs">
@@ -84,46 +201,56 @@ const Jobs = () => {
       );
     }
     if (!user || !profile) return null;
-    const { eligible } = isEligibleForJob(profile, job, userEducations, allEducationFields);
+    const result = getJobEligibility(job);
+    if (!result) return null;
     return (
-      <Badge className={`text-xs ${eligible ? "bg-success" : "bg-destructive"}`}>
-        {eligible ? "Eligible" : "Not Eligible"}
+      <Badge className={`text-xs ${result.eligible ? "bg-success" : "bg-destructive"}`}>
+        {result.eligible ? "Eligible" : "Not Eligible"}
       </Badge>
     );
   };
 
-  // Apply date + eligibility filters
-  const filteredJobs = useMemo(() => {
-    let result = jobs || [];
-
-    // Date filter
-    if (dateFilter === "active") {
-      result = result.filter(job => !isJobExpired(job.last_date));
-    } else if (dateFilter === "expired") {
-      result = result.filter(job => isJobExpired(job.last_date));
-    }
-
-    // Eligibility filter
-    if (showEligibleOnly && user && profile) {
-      result = result.filter(job => {
-        if (isJobExpired(job.last_date)) return false;
-        const { eligible } = isEligibleForJob(profile, job, userEducations, allEducationFields);
-        return eligible;
-      });
-    }
-
-    return result;
-  }, [jobs, dateFilter, showEligibleOnly, user, profile, userEducations, allEducationFields]);
-
-  // Pagination
-  const totalPages = Math.ceil((filteredJobs?.length || 0) / JOBS_PER_PAGE);
-  const paginatedJobs = filteredJobs?.slice(
-    (currentPage - 1) * JOBS_PER_PAGE,
-    currentPage * JOBS_PER_PAGE
-  );
+  const filteredPages = useMemo(() => (jobPageData?.pages ?? []).map((page) => ({
+    ...page,
+    jobs: showEligibleOnly && user && profile
+      ? page.jobs.filter((job) => getJobEligibility(job)?.eligible === true)
+      : page.jobs,
+  })), [jobPageData, showEligibleOnly, user, profile, eligibilityById, userEducations, allEducationFields]);
+  const displayedCount = filteredPages.reduce((count, page) => count + page.jobs.length, 0);
+  const totalPages = Math.ceil(totalCount / JOBS_PAGE_SIZE);
 
   // Reset page when filters change
-  const handleFilterChange = () => setCurrentPage(1);
+  const handleFilterChange = () => {
+    setCurrentPage(1);
+    setPageInput("1");
+  };
+
+  const handleJumpToPage = async () => {
+    const requestedPage = Number(pageInput);
+    if (!Number.isFinite(requestedPage) || totalPages === 0) return;
+    const targetPage = Math.max(1, Math.min(totalPages, Math.trunc(requestedPage)));
+    setPageInput(String(targetPage));
+    setIsJumping(true);
+    try {
+      let loaded = jobPageData?.pages.length ?? 0;
+      while (loaded < targetPage && hasNextPage) {
+        const result = await fetchNextPage();
+        if (result.isFetchNextPageError) break;
+        const nextLoaded = result.data?.pages.length ?? loaded;
+        if (nextLoaded <= loaded) break;
+        loaded = nextLoaded;
+      }
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        const section = document.getElementById(`job-page-${targetPage}`);
+        if (!section) return;
+        setCurrentPage(targetPage);
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        section.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+      }));
+    } finally {
+      setIsJumping(false);
+    }
+  };
 
   const formatAgeRange = (min: number, max: number) => `${min}-${max} years`;
   const formatEducationLevels = (levels: string[]) => {
@@ -134,22 +261,6 @@ const Jobs = () => {
   const formatProvinces = (provinces: string[]) => {
     if (provinces.length === 0) return "All Pakistan";
     return provinces.join(", ");
-  };
-
-  const getPageNumbers = () => {
-    const pages: (number | "...")[] = [];
-    if (totalPages <= 7) {
-      for (let i = 1; i <= totalPages; i++) pages.push(i);
-    } else {
-      pages.push(1);
-      if (currentPage > 3) pages.push("...");
-      for (let i = Math.max(2, currentPage - 1); i <= Math.min(totalPages - 1, currentPage + 1); i++) {
-        pages.push(i);
-      }
-      if (currentPage < totalPages - 2) pages.push("...");
-      pages.push(totalPages);
-    }
-    return pages;
   };
 
   return (

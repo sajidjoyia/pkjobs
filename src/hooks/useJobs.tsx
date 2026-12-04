@@ -1,4 +1,5 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -29,6 +30,95 @@ export interface Job {
   advertisement_image: string | null;
   test_preparation_available: boolean;
 }
+
+export interface JobCard {
+  id: string;
+  slug: string | null;
+  title: string;
+  department: string;
+  total_seats: number | null;
+  last_date: string;
+  provinces: string[];
+  min_age: number;
+  max_age: number;
+  required_education_levels: string[];
+  total_fee: number;
+}
+
+export interface JobPage {
+  jobs: JobCard[];
+  totalCount: number;
+  hasMore: boolean;
+}
+
+export const JOBS_PAGE_SIZE = 10;
+const JOBS_PAGE_STALE_TIME = 30_000;
+const JOB_CARD_COLUMNS = "id, slug, title, department, total_seats, last_date, provinces, min_age, max_age, required_education_levels, total_fee";
+
+const jobPageQueryKey = (filters: JobFilters, page: number) => ["jobs", "page", filters, page] as const;
+
+interface JobFilters {
+  search: string;
+  province: string;
+  education: string;
+  status: string;
+}
+
+const getLocalDateKey = () => {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const fetchJobPage = async (filters: JobFilters, page: number): Promise<JobPage> => {
+  const start = (page - 1) * JOBS_PAGE_SIZE;
+  let query = supabase
+    .from("jobs")
+    .select(JOB_CARD_COLUMNS, { count: "exact" })
+    .eq("is_active", true)
+    .order("created_at", { ascending: false });
+
+  if (filters.search) {
+    const safe = filters.search
+      .replace(/[\\%_*]/g, "\\$&")
+      .replace(/[(),]/g, " ")
+      .trim();
+    if (safe) query = query.or(`title.ilike.%${safe}%,department.ilike.%${safe}%`);
+  }
+
+  if (filters.province) query = query.contains("provinces", [filters.province]);
+  if (filters.education) query = query.contains("required_education_levels", [filters.education]);
+
+  const today = getLocalDateKey();
+  if (filters.status === "active") query = query.gte("last_date", today);
+  if (filters.status === "expired") query = query.lt("last_date", today);
+
+  const { data, error, count } = await query.range(start, start + JOBS_PAGE_SIZE - 1);
+  if (error) throw error;
+
+  const jobs: JobCard[] = (data || []).map((job) => ({
+    id: job.id,
+    slug: job.slug,
+    title: job.title,
+    department: job.department,
+    total_seats: job.total_seats,
+    last_date: job.last_date,
+    provinces: job.provinces || [],
+    min_age: job.min_age,
+    max_age: job.max_age,
+    required_education_levels: job.required_education_levels || [],
+    total_fee: job.total_fee,
+  }));
+  const totalCount = count ?? 0;
+
+  return {
+    jobs,
+    totalCount,
+    hasMore: start + jobs.length < totalCount,
+  };
+};
 
 // Helper to normalize job data (handle null arrays from DB)
 const normalizeJob = (job: any): Job => ({
@@ -64,42 +154,39 @@ export const useJobs = (filters?: {
   search?: string;
   province?: string;
   education?: string;
+  status?: string;
 }) => {
-  return useQuery({
-    queryKey: ["jobs", filters],
-    queryFn: async () => {
-      let query = supabase
-        .from("jobs")
-        .select("*")
-        .eq("is_active", true)
-        .order("created_at", { ascending: false });
+  const queryClient = useQueryClient();
+  const normalizedFilters = useMemo<JobFilters>(() => ({
+    search: filters?.search?.trim() || "",
+    province: filters?.province && filters.province !== "all" ? filters.province : "",
+    education: filters?.education && filters.education !== "all" ? filters.education : "",
+    status: filters?.status || "active",
+  }), [filters?.search, filters?.province, filters?.education, filters?.status]);
 
-      if (filters?.search) {
-        const safe = filters.search
-          .replace(/[\\%_*]/g, "\\$&")
-          .replace(/[,()]/g, " ")
-          .trim();
-        if (safe) {
-          query = query.or(
-            `title.ilike.%${safe}%,department.ilike.%${safe}%`
-          );
-        }
-      }
-
-      if (filters?.province && filters.province !== "all") {
-        query = query.contains("provinces", [filters.province]);
-      }
-
-      if (filters?.education && filters.education !== "all") {
-        query = query.contains("required_education_levels", [filters.education]);
-      }
-
-      const { data, error } = await query;
-
-      if (error) throw error;
-      return (data || []).map(normalizeJob);
-    },
+  const query = useInfiniteQuery({
+    queryKey: ["jobs", "feed", normalizedFilters],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => queryClient.fetchQuery({
+      queryKey: jobPageQueryKey(normalizedFilters, pageParam),
+      queryFn: () => fetchJobPage(normalizedFilters, pageParam),
+      staleTime: JOBS_PAGE_STALE_TIME,
+    }),
+    getNextPageParam: (lastPage, pages) => lastPage.hasMore ? pages.length + 1 : undefined,
   });
+
+  const loadedPageCount = query.data?.pages.length ?? 0;
+  useEffect(() => {
+    if (!loadedPageCount || !query.hasNextPage) return;
+    const nextPage = loadedPageCount + 1;
+    void queryClient.prefetchQuery({
+      queryKey: jobPageQueryKey(normalizedFilters, nextPage),
+      queryFn: () => fetchJobPage(normalizedFilters, nextPage),
+      staleTime: JOBS_PAGE_STALE_TIME,
+    });
+  }, [loadedPageCount, query.hasNextPage, normalizedFilters, queryClient]);
+
+  return query;
 };
 
 export const useJob = (slugOrId: string | undefined) => {
