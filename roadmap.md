@@ -19,3 +19,7 @@
 
 - [x] Add optional owner-only photo upload to saved CVs.
 - [x] Show the uploaded photo in CV previews, PDFs, and shared CV pages while the CV is public.
+
+# Browse Jobs performance
+
+- [ ] Load Browse Jobs in 10-job batches with lightweight fields, debounced search, skeleton cards, prefetching, and a floating page counter with jump navigation.
