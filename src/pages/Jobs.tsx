@@ -168,7 +168,7 @@ const Jobs = () => {
 
     pageRefs.current.forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [loadedPageCount, showEligibleOnly]);
+  }, [jobPageData, showEligibleOnly]);
   const ptr = usePullToRefresh({
     onRefresh: () => qc.invalidateQueries({ queryKey: ["jobs"] }),
   });
@@ -367,14 +367,21 @@ const Jobs = () => {
         {/* Results count */}
         <div className="mb-4">
           <p className="text-sm text-muted-foreground">
-            {isLoading ? "Loading..." : `Showing ${paginatedJobs?.length || 0} of ${filteredJobs?.length || 0} jobs`}
+            {isLoading
+              ? "Loading jobs..."
+              : showEligibleOnly
+                ? `Showing ${displayedCount} eligible jobs · ${jobs.length} checked so far`
+                : `Showing ${displayedCount} of ${totalCount} jobs`}
           </p>
+          {eligibilityError && (
+            <p className="mt-1 text-sm text-destructive">Eligibility could not be checked. Try refreshing or turn off the eligibility filter.</p>
+          )}
         </div>
 
-        {/* Loading */}
-        {isLoading && (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        {/* Loading placeholders */}
+        {(isLoading || (showEligibleOnly && isEligibilityLoading && displayedCount === 0)) && (
+          <div className="grid gap-3 sm:gap-4" role="status" aria-label="Loading job listings">
+            {Array.from({ length: 3 }, (_, index) => <JobCardSkeleton key={index} />)}
           </div>
         )}
 
@@ -420,69 +427,82 @@ const Jobs = () => {
           </div>
         )}
 
-        {/* Job Cards */}
-        {!isLoading && !error && (
+        {/* Job cards, grouped by the fetched 10-job pages */}
+        {!isLoading && !error && !(showEligibleOnly && isEligibilityLoading && displayedCount === 0) && (
           <div className="grid gap-3 sm:gap-4">
-            {paginatedJobs?.map((job) => {
-              const expired = isJobExpired(job.last_date);
-              return (
-                <div key={job.id} className={`card-elevated p-4 sm:p-6 ${expired ? "opacity-60" : ""}`}>
-                  <div className="flex flex-col gap-3 sm:gap-4">
-                    {/* Title row */}
-                    <div className="flex flex-wrap items-start gap-2">
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-base sm:text-xl font-semibold text-foreground truncate">{job.title}</h3>
-                        <p className="text-sm text-muted-foreground">{job.department}</p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <Badge variant="secondary" className="text-xs">{formatSeats(job.total_seats)}</Badge>
-                        {getEligibilityBadge(job)}
-                      </div>
-                    </div>
+            {filteredPages.map((page, pageIndex) => (
+              <section
+                key={pageIndex}
+                id={`job-page-${pageIndex + 1}`}
+                data-page={pageIndex + 1}
+                ref={(element) => {
+                  if (element) pageRefs.current.set(pageIndex + 1, element);
+                  else pageRefs.current.delete(pageIndex + 1);
+                }}
+                className="scroll-mt-24"
+                aria-label={`Jobs page ${pageIndex + 1}`}
+              >
+                <div className="grid gap-3 sm:gap-4">
+                  {page.jobs.map((job) => {
+                    const expired = isJobExpired(job.last_date);
+                    return (
+                      <div key={job.id} className={`card-elevated p-4 sm:p-6 ${expired ? "opacity-60" : ""}`}>
+                        <div className="flex flex-col gap-3 sm:gap-4">
+                          <div className="flex flex-wrap items-start gap-2">
+                            <div className="flex-1 min-w-0">
+                              <h3 className="text-base sm:text-xl font-semibold text-foreground truncate">{job.title}</h3>
+                              <p className="text-sm text-muted-foreground">{job.department}</p>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              <Badge variant="secondary" className="text-xs">{formatSeats(job.total_seats)}</Badge>
+                              {getEligibilityBadge(job)}
+                            </div>
+                          </div>
 
-                    {/* Info row */}
-                    <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs sm:text-sm">
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
-                        <GraduationCap className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        <span className="truncate max-w-[150px] sm:max-w-none">{formatEducationLevels(job.required_education_levels)}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
-                        <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        {formatAgeRange(job.min_age, job.max_age)}
-                      </div>
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
-                        <MapPin className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        <span className="truncate max-w-[120px] sm:max-w-none">{formatProvinces(job.provinces)}</span>
-                      </div>
-                      <div className={`flex items-center gap-1.5 ${expired ? "text-destructive" : "text-muted-foreground"}`}>
-                        <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        {expired ? "Expired: " : "Last: "}
-                        {new Date(job.last_date).toLocaleDateString()}
-                      </div>
-                    </div>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs sm:text-sm">
+                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                              <GraduationCap className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                              <span className="truncate max-w-[150px] sm:max-w-none">{formatEducationLevels(job.required_education_levels)}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                              <Users className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                              {formatAgeRange(job.min_age, job.max_age)}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-muted-foreground">
+                              <MapPin className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                              <span className="truncate max-w-[120px] sm:max-w-none">{formatProvinces(job.provinces)}</span>
+                            </div>
+                            <div className={`flex items-center gap-1.5 ${expired ? "text-destructive" : "text-muted-foreground"}`}>
+                              <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                              {expired ? "Expired: " : "Last: "}
+                              {new Date(job.last_date).toLocaleDateString()}
+                            </div>
+                          </div>
 
-                    {/* Action row */}
-                    <div className="flex items-center justify-between pt-1 border-t border-border/50">
-                      <div>
-                        <p className="text-xs text-muted-foreground">Total Cost</p>
-                        <p className="text-lg sm:text-xl font-bold text-primary">Rs. {Number(job.total_fee).toLocaleString()}</p>
+                          <div className="flex items-center justify-between pt-1 border-t border-border/50">
+                            <div>
+                              <p className="text-xs text-muted-foreground">Total Cost</p>
+                              <p className="text-lg sm:text-xl font-bold text-primary">Rs. {Number(job.total_fee).toLocaleString()}</p>
+                            </div>
+                            <Link to={`/jobs/${job.slug || job.id}`}>
+                              <Button variant={expired ? "outline" : "default"} size="sm" className="gap-1.5">
+                                View Details
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </Button>
+                            </Link>
+                          </div>
+                        </div>
                       </div>
-                      <Link to={`/jobs/${job.slug || job.id}`}>
-                        <Button variant={expired ? "outline" : "default"} size="sm" className="gap-1.5">
-                          View Details
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </Link>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </section>
+            ))}
           </div>
         )}
 
         {/* Empty state */}
-        {!isLoading && !error && filteredJobs?.length === 0 && (
+        {!isLoading && !error && !isEligibilityLoading && !hasNextPage && displayedCount === 0 && (
           <div className="text-center py-12">
             <p className="text-muted-foreground">
               {showEligibleOnly
@@ -492,47 +512,43 @@ const Jobs = () => {
           </div>
         )}
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-1 sm:gap-2 mt-8 flex-wrap">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage(p => p - 1)}
-              className="gap-1"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Previous</span>
-            </Button>
-            {getPageNumbers().map((page, i) =>
-              page === "..." ? (
-                <span key={`e${i}`} className="px-2 text-muted-foreground">…</span>
-              ) : (
-                <Button
-                  key={page}
-                  variant={currentPage === page ? "default" : "outline"}
-                  size="sm"
-                  className="min-w-[36px]"
-                  onClick={() => setCurrentPage(page as number)}
-                >
-                  {page}
-                </Button>
-              )
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage(p => p + 1)}
-              className="gap-1"
-            >
-              <span className="hidden sm:inline">Next</span>
-              <ChevronRight className="h-4 w-4" />
+        {isFetchingNextPage && (
+          <div className="mt-4 grid gap-3 sm:gap-4" role="status" aria-label="Loading more jobs">
+            {Array.from({ length: 3 }, (_, index) => <JobCardSkeleton key={index} />)}
+          </div>
+        )}
+        {hasNextPage && !error && (
+          <div className="mt-6 flex justify-center">
+            <Button variant="outline" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+              {isFetchingNextPage ? "Loading more jobs..." : "Load more jobs"}
             </Button>
           </div>
         )}
+        <div ref={loadMoreRef} aria-hidden="true" className="h-px" />
       </div>
+
+      {totalPages > 1 && !error && (
+        <div className="fixed bottom-24 right-3 z-30 flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-md border border-border bg-background/95 p-2 shadow-lg backdrop-blur md:bottom-5 md:right-5">
+          <div className="min-w-[5.5rem] px-1">
+            <p className="text-xs font-semibold text-foreground">Page {Math.min(currentPage, totalPages)} of {totalPages}</p>
+            <p className="text-[11px] text-muted-foreground">{jobs.length} loaded</p>
+          </div>
+          <Input
+            type="number"
+            min={1}
+            max={totalPages}
+            value={pageInput}
+            onChange={(event) => setPageInput(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") void handleJumpToPage(); }}
+            aria-label="Page to jump to"
+            className="h-9 w-16"
+          />
+          <Button size="sm" onClick={() => void handleJumpToPage()} disabled={isJumping || isFetchingNextPage} aria-label="Jump to page">
+            <ArrowDownToLine className="h-4 w-4" />
+            <span>Go</span>
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
